@@ -1,3 +1,4 @@
+import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +23,37 @@ import { useColors } from "@/hooks/useColors";
 
 const DAILY_CHOLESTEROL_LIMIT = 300;
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
+
+function formatChatGPTPrompt(item: AnalysisItem): string {
+  const cholPct = Math.round((item.cholesterol / 300) * 100);
+  const verdictLabel =
+    item.verdict === "healthy"
+      ? "Healthy"
+      : item.verdict === "moderate"
+        ? "Moderate impact"
+        : "High impact";
+
+  return `I've analysed a meal using FoodLens. Here are the full details:
+
+🍽️ ${item.foodName}
+${item.description}
+
+Serving size: ${item.servingSize}
+
+Nutritional breakdown:
+• Calories: ${item.calories} kcal
+• Total Fat: ${item.totalFat} g
+• Saturated Fat: ${item.saturatedFat} g
+• Cholesterol: ${item.cholesterol} mg (${cholPct}% of the 300 mg daily limit)
+• Carbohydrates: ${item.carbs} g
+• Protein: ${item.protein} g
+• Fiber: ${item.fiber} g
+
+Health verdict: ${verdictLabel}
+${item.verdictReason}
+
+Please help me understand how this meal affects my cholesterol and heart health. Can you suggest specific ingredient swaps or portion changes that would meaningfully reduce the cholesterol and saturated fat content while keeping the meal satisfying?`;
+}
 
 function NutrientCard({
   label,
@@ -393,6 +426,23 @@ export default function ResultScreen() {
   const item = currentAnalysis;
   const topPad = Platform.OS === "web" ? 67 : insets.top;
   const bottomPad = Platform.OS === "web" ? 34 : insets.bottom;
+  const [chatGPTBanner, setChatGPTBanner] = useState(false);
+
+  async function openInChatGPT() {
+    if (!item) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const prompt = formatChatGPTPrompt(item);
+    await Clipboard.setStringAsync(prompt);
+    setChatGPTBanner(true);
+    setTimeout(() => setChatGPTBanner(false), 5000);
+    const appUrl = "chatgpt://";
+    const canOpen = await Linking.canOpenURL(appUrl).catch(() => false);
+    if (canOpen) {
+      await Linking.openURL(appUrl);
+    } else {
+      await Linking.openURL("https://chatgpt.com");
+    }
+  }
 
   async function handleReanalyzed(
     updated: Omit<AnalysisItem, "id" | "timestamp" | "imageUri">,
@@ -514,6 +564,34 @@ export default function ResultScreen() {
             <Feather name="camera" size={18} color="#fff" />
             <Text style={styles.scanAgainText}>Scan Another</Text>
           </Pressable>
+
+          <Pressable
+            style={({ pressed }) => [
+              styles.chatGPTBtn,
+              { borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.75 : 1 },
+            ]}
+            onPress={openInChatGPT}
+          >
+            <View style={styles.chatGPTIcon}>
+              <Text style={styles.chatGPTEmoji}>✦</Text>
+            </View>
+            <Text style={[styles.chatGPTText, { color: colors.foreground }]}>
+              Continue in ChatGPT
+            </Text>
+            <Feather name="external-link" size={15} color={colors.mutedForeground} />
+          </Pressable>
+
+          {chatGPTBanner && (
+            <View style={[styles.banner, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Feather name="clipboard" size={16} color={colors.primary} />
+              <Text style={[styles.bannerText, { color: colors.foreground }]}>
+                Analysis copied!{"\n"}
+                <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_400Regular" }}>
+                  Paste it into the ChatGPT message box to start the conversation
+                </Text>
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -684,4 +762,49 @@ const styles = StyleSheet.create({
 
   emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   emptyText: { fontSize: 15, fontFamily: "Inter_400Regular" },
+
+  chatGPTBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  chatGPTIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: "#10a37f",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chatGPTEmoji: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "bold",
+  },
+  chatGPTText: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: "Inter_600SemiBold",
+  },
+  banner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 4,
+  },
+  bannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "Inter_600SemiBold",
+    lineHeight: 19,
+  },
 });
