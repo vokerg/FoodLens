@@ -7,12 +7,19 @@ import React, {
   useState,
 } from "react";
 
+export interface Ingredient {
+  name: string;
+  quantity: number;
+  unit: string;
+}
+
 export interface AnalysisItem {
   id: string;
   timestamp: number;
   imageUri: string;
   foodName: string;
   description: string;
+  ingredients?: Ingredient[];
   calories: number;
   totalFat: number;
   saturatedFat: number;

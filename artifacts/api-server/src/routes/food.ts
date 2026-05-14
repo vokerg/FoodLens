@@ -3,10 +3,21 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 
 const router = Router();
 
+type Lang = "en" | "ru";
+
+function langInstruction(lang: Lang): string {
+  return lang === "ru"
+    ? "Respond in Russian. All text fields (foodName, description, ingredient names, verdictReason, servingSize) must be in Russian."
+    : "Respond in English.";
+}
+
 const NUTRITION_JSON_SCHEMA = `{
   "foodName": "concise name of the food or dish",
-  "description": "ingredient breakdown with estimated quantities and weights for each component, e.g. '2 large eggs (approx. 120g), pan-fried in 5ml olive oil, served on 1 slice white bread (35g) with 10g butter'. Be specific and measurable so the user can adjust quantities.",
-  "calories": <number, kcal for a typical serving>,
+  "description": "ingredient breakdown with estimated quantities and weights, e.g. '2 large eggs (approx. 120g), pan-fried in 5ml olive oil, served on 1 slice white bread (35g) with 10g butter'",
+  "ingredients": [
+    { "name": "ingredient name", "quantity": <number>, "unit": "g or ml or tsp or tbsp or piece or slice" }
+  ],
+  "calories": <number, kcal for the total serving>,
   "totalFat": <number, grams>,
   "saturatedFat": <number, grams>,
   "carbs": <number, grams>,
@@ -60,9 +71,10 @@ function buildVerdictReason(
 
 router.post("/food/analyze", async (req, res) => {
   try {
-    const { imageBase64, mimeType = "image/jpeg" } = req.body as {
+    const { imageBase64, mimeType = "image/jpeg", language = "en" } = req.body as {
       imageBase64?: string;
       mimeType?: string;
+      language?: Lang;
     };
 
     if (!imageBase64) {
@@ -72,12 +84,14 @@ router.post("/food/analyze", async (req, res) => {
 
     const prompt = `You are a nutrition expert. Analyze this food image and return detailed nutritional information.
 
+${langInstruction(language)}
+
 Return ONLY a valid JSON object — no markdown, no code blocks, no explanation before or after. Exactly these fields:
 ${NUTRITION_JSON_SCHEMA}
 
 ${VERDICT_RULES}
 
-Estimate all values for a typical single serving. Be accurate and specific.`;
+List every distinct ingredient separately in the ingredients array with its estimated quantity. Be specific and measurable.`;
 
     const response = await openai.chat.completions.create({
       model: "gpt-5.4",
@@ -111,25 +125,49 @@ Estimate all values for a typical single serving. Be accurate and specific.`;
   }
 });
 
+interface ReanalyzeIngredient {
+  name: string;
+  quantity: number;
+  unit: string;
+}
+
 router.post("/food/reanalyze", async (req, res) => {
   try {
-    const { foodDescription } = req.body as { foodDescription?: string };
+    const { foodDescription, ingredients, language = "en" } = req.body as {
+      foodDescription?: string;
+      ingredients?: ReanalyzeIngredient[];
+      language?: Lang;
+    };
 
-    if (!foodDescription?.trim()) {
-      res.status(400).json({ error: "foodDescription is required" });
+    let contextDescription: string;
+
+    if (ingredients && ingredients.length > 0) {
+      const ingList = ingredients
+        .map((i) => `- ${i.name}: ${i.quantity} ${i.unit}`)
+        .join("\n");
+      contextDescription = `Ingredient breakdown (user-adjusted quantities):\n${ingList}`;
+      if (foodDescription) {
+        contextDescription = `Food: ${foodDescription}\n${contextDescription}`;
+      }
+    } else if (foodDescription?.trim()) {
+      contextDescription = foodDescription.trim();
+    } else {
+      res.status(400).json({ error: "foodDescription or ingredients required" });
       return;
     }
 
-    const prompt = `You are a nutrition expert. The user has identified this food as: "${foodDescription.trim()}"
+    const prompt = `You are a nutrition expert. Recalculate nutrition based on these exact user-specified quantities.
 
-Based on this description, provide accurate nutritional information for a typical serving.
+${langInstruction(language)}
 
-Return ONLY a valid JSON object — no markdown, no code blocks, no explanation. Exactly these fields:
+${contextDescription}
+
+Calculate accurate nutrition totals for ALL ingredients combined. Return ONLY a valid JSON object — no markdown, no code blocks, no explanation. Exactly these fields:
 ${NUTRITION_JSON_SCHEMA}
 
 ${VERDICT_RULES}
 
-Use the user's description as the authoritative food identity. Estimate all values for a typical single serving.`;
+IMPORTANT: Use the user's exact quantities. Keep the ingredients array matching what the user provided (same names, same units, with the user's quantities). Be precise.`;
 
     const response = await openai.chat.completions.create({
       model: "gpt-5.4",
@@ -176,7 +214,6 @@ interface OffProduct {
   serving_size?: string;
   serving_quantity?: number;
   nutriments?: OffNutriments;
-  categories_tags?: string[];
 }
 
 interface OffResponse {
@@ -200,7 +237,6 @@ router.get("/food/barcode/:barcode", async (req, res) => {
     });
 
     if (!offRes.ok) {
-      req.log.warn({ barcode, status: offRes.status }, "Open Food Facts request failed");
       res.status(503).json({ error: "Product database unavailable" });
       return;
     }
@@ -239,11 +275,12 @@ router.get("/food/barcode/:barcode", async (req, res) => {
 
     const verdict = calcVerdict(cholesterol, saturatedFat, calories);
     const verdictReason = buildVerdictReason(foodName, verdict, cholesterol, saturatedFat, calories);
-    const description = `${foodName} — scanned from barcode. Nutritional data sourced from Open Food Facts database.`;
+    const description = `${foodName} — scanned from barcode. Serving: ${servingSize}.`;
 
     res.json({
       foodName,
       description,
+      ingredients: [{ name: foodName, quantity: servingQty, unit: "g" }],
       calories,
       totalFat,
       saturatedFat,
