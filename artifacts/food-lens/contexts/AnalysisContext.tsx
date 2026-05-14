@@ -30,6 +30,7 @@ interface AnalysisContextType {
   setCurrentAnalysis: (item: AnalysisItem | null) => void;
   history: AnalysisItem[];
   addToHistory: (item: AnalysisItem) => Promise<void>;
+  updateInHistory: (item: AnalysisItem) => Promise<void>;
   removeFromHistory: (id: string) => Promise<void>;
 }
 
@@ -39,17 +40,13 @@ const HISTORY_KEY = "@food_lens_history";
 const MAX_HISTORY = 50;
 
 export function AnalysisProvider({ children }: { children: React.ReactNode }) {
-  const [currentAnalysis, setCurrentAnalysis] = useState<AnalysisItem | null>(
-    null,
-  );
+  const [currentAnalysis, setCurrentAnalysis] = useState<AnalysisItem | null>(null);
   const [history, setHistory] = useState<AnalysisItem[]>([]);
 
   useEffect(() => {
     AsyncStorage.getItem(HISTORY_KEY)
       .then((data) => {
-        if (data) {
-          setHistory(JSON.parse(data) as AnalysisItem[]);
-        }
+        if (data) setHistory(JSON.parse(data) as AnalysisItem[]);
       })
       .catch(() => {});
   }, []);
@@ -57,6 +54,15 @@ export function AnalysisProvider({ children }: { children: React.ReactNode }) {
   const addToHistory = useCallback(
     async (item: AnalysisItem) => {
       const newHistory = [item, ...history].slice(0, MAX_HISTORY);
+      setHistory(newHistory);
+      await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory));
+    },
+    [history],
+  );
+
+  const updateInHistory = useCallback(
+    async (item: AnalysisItem) => {
+      const newHistory = history.map((h) => (h.id === item.id ? item : h));
       setHistory(newHistory);
       await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(newHistory));
     },
@@ -79,6 +85,7 @@ export function AnalysisProvider({ children }: { children: React.ReactNode }) {
         setCurrentAnalysis,
         history,
         addToHistory,
+        updateInHistory,
         removeFromHistory,
       }}
     >
