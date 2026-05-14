@@ -4,8 +4,8 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 const router = Router();
 
 const NUTRITION_JSON_SCHEMA = `{
-  "foodName": "name of the food or dish",
-  "description": "brief 1-2 sentence description",
+  "foodName": "concise name of the food or dish",
+  "description": "ingredient breakdown with estimated quantities and weights for each component, e.g. '2 large eggs (approx. 120g), pan-fried in 5ml olive oil, served on 1 slice white bread (35g) with 10g butter'. Be specific and measurable so the user can adjust quantities.",
   "calories": <number, kcal for a typical serving>,
   "totalFat": <number, grams>,
   "saturatedFat": <number, grams>,
@@ -13,7 +13,7 @@ const NUTRITION_JSON_SCHEMA = `{
   "protein": <number, grams>,
   "fiber": <number, grams>,
   "cholesterol": <number, mg>,
-  "servingSize": "description of estimated serving size",
+  "servingSize": "total estimated weight or volume of the serving",
   "verdict": "healthy" or "moderate" or "unhealthy",
   "verdictReason": "one sentence explaining the cholesterol impact and overall health verdict"
 }`;

@@ -161,7 +161,7 @@ function VerdictSection({ item }: { item: AnalysisItem }) {
   );
 }
 
-function FoodNameRow({
+function FoodHeader({
   item,
   onReanalyzed,
 }: {
@@ -169,43 +169,39 @@ function FoodNameRow({
   onReanalyzed: (updated: Omit<AnalysisItem, "id" | "timestamp" | "imageUri">) => void;
 }) {
   const colors = useColors();
-  const [isEditing, setIsEditing] = useState(false);
-  const [editText, setEditText] = useState(item.foodName);
+
+  // Food name editing
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [nameText, setNameText] = useState(item.foodName);
+  const nameInputRef = useRef<TextInput>(null);
+
+  // Description (quantities) editing
+  const [isEditingDesc, setIsEditingDesc] = useState(false);
+  const [descText, setDescText] = useState(item.description);
+  const descInputRef = useRef<TextInput>(null);
+
   const [isReanalyzing, setIsReanalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inputRef = useRef<TextInput>(null);
 
-  function startEditing() {
-    setEditText(item.foodName);
-    setIsEditing(true);
-    setError(null);
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setTimeout(() => inputRef.current?.focus(), 50);
-  }
+  // Sync when item changes (after re-analysis)
+  useEffect(() => {
+    setNameText(item.foodName);
+    setDescText(item.description);
+  }, [item.foodName, item.description]);
 
-  function cancelEditing() {
-    setIsEditing(false);
-    setEditText(item.foodName);
-    setError(null);
-  }
-
-  async function handleReanalyze() {
-    const trimmed = editText.trim();
-    if (!trimmed || trimmed === item.foodName) {
-      setIsEditing(false);
-      return;
-    }
+  async function reanalyze(foodDescription: string) {
     setIsReanalyzing(true);
     setError(null);
     try {
       const response = await fetch(`${BASE_URL}/api/food/reanalyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ foodDescription: trimmed }),
+        body: JSON.stringify({ foodDescription }),
       });
       if (!response.ok) throw new Error("Re-analysis failed");
       const data = (await response.json()) as Omit<AnalysisItem, "id" | "timestamp" | "imageUri">;
-      setIsEditing(false);
+      setIsEditingName(false);
+      setIsEditingDesc(false);
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onReanalyzed(data);
     } catch {
@@ -216,102 +212,175 @@ function FoodNameRow({
     }
   }
 
-  if (isEditing) {
-    return (
-      <View style={styles.editContainer}>
-        <View
-          style={[
-            styles.editInputRow,
-            { borderColor: colors.primary, backgroundColor: colors.card },
-          ]}
-        >
-          <TextInput
-            ref={inputRef}
-            value={editText}
-            onChangeText={setEditText}
-            style={[styles.editInput, { color: colors.foreground }]}
-            placeholderTextColor={colors.mutedForeground}
-            placeholder="Describe the food..."
-            autoCapitalize="none"
-            returnKeyType="done"
-            onSubmitEditing={handleReanalyze}
-            editable={!isReanalyzing}
-          />
-          {!isReanalyzing && (
-            <Pressable
-              onPress={cancelEditing}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
-            >
-              <Feather name="x" size={18} color={colors.mutedForeground} />
-            </Pressable>
-          )}
-        </View>
+  async function handleNameReanalyze() {
+    const trimmed = nameText.trim();
+    if (!trimmed) return;
+    if (trimmed === item.foodName) { setIsEditingName(false); return; }
+    await reanalyze(trimmed);
+  }
 
-        <Text style={[styles.editHint, { color: colors.mutedForeground }]}>
-          Correct the food name to recalculate all nutrition values
-        </Text>
-
-        {error && (
-          <Text style={[styles.editError, { color: colors.unhealthy as string }]}>{error}</Text>
-        )}
-
-        <Pressable
-          style={({ pressed }) => [
-            styles.reanalyzeBtn,
-            {
-              backgroundColor:
-                isReanalyzing || !editText.trim()
-                  ? colors.muted
-                  : colors.primary,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-          onPress={handleReanalyze}
-          disabled={isReanalyzing || !editText.trim()}
-        >
-          {isReanalyzing ? (
-            <>
-              <ActivityIndicator size="small" color="#fff" />
-              <Text style={styles.reanalyzeBtnText}>Re-analyzing...</Text>
-            </>
-          ) : (
-            <>
-              <Feather name="refresh-cw" size={16} color={isReanalyzing || !editText.trim() ? colors.mutedForeground : "#fff"} />
-              <Text
-                style={[
-                  styles.reanalyzeBtnText,
-                  {
-                    color:
-                      !editText.trim() ? colors.mutedForeground : "#fff",
-                  },
-                ]}
-              >
-                Re-analyze
-              </Text>
-            </>
-          )}
-        </Pressable>
-      </View>
-    );
+  async function handleDescReanalyze() {
+    const trimmed = descText.trim();
+    if (!trimmed) return;
+    if (trimmed === item.description) { setIsEditingDesc(false); return; }
+    // Send food name + adjusted description so AI has full context
+    await reanalyze(`${nameText.trim()}: ${trimmed}`);
   }
 
   return (
-    <View style={styles.foodNameRow}>
-      <Text style={[styles.foodName, { color: colors.foreground, flex: 1 }]}>
-        {item.foodName}
-      </Text>
-      <Pressable
-        style={({ pressed }) => [
-          styles.editBtn,
-          { backgroundColor: colors.secondary, opacity: pressed ? 0.6 : 1 },
-        ]}
-        onPress={startEditing}
-        hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-      >
-        <Feather name="edit-2" size={14} color={colors.primary} />
-      </Pressable>
+    <View style={styles.foodHeader}>
+      {/* Food name row */}
+      {isEditingName ? (
+        <View style={styles.editBlock}>
+          <View style={[styles.editInputRow, { borderColor: colors.primary, backgroundColor: colors.card }]}>
+            <TextInput
+              ref={nameInputRef}
+              value={nameText}
+              onChangeText={setNameText}
+              style={[styles.nameInput, { color: colors.foreground }]}
+              placeholderTextColor={colors.mutedForeground}
+              placeholder="Food name..."
+              returnKeyType="done"
+              onSubmitEditing={handleNameReanalyze}
+              editable={!isReanalyzing}
+              autoCapitalize="words"
+            />
+            {!isReanalyzing && (
+              <Pressable
+                onPress={() => { setIsEditingName(false); setNameText(item.foodName); setError(null); }}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Feather name="x" size={18} color={colors.mutedForeground} />
+              </Pressable>
+            )}
+          </View>
+          {error && <Text style={[styles.editError, { color: colors.unhealthy as string }]}>{error}</Text>}
+          <ReanalyzeButton onPress={handleNameReanalyze} isReanalyzing={isReanalyzing} label="Re-analyze with new name" colors={colors} />
+        </View>
+      ) : (
+        <View style={styles.foodNameRow}>
+          <Text style={[styles.foodName, { color: colors.foreground, flex: 1 }]}>
+            {item.foodName}
+          </Text>
+          <Pressable
+            style={({ pressed }) => [styles.editIconBtn, { backgroundColor: colors.secondary, opacity: pressed ? 0.6 : 1 }]}
+            onPress={() => {
+              setNameText(item.foodName);
+              setIsEditingName(true);
+              setError(null);
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              setTimeout(() => nameInputRef.current?.focus(), 50);
+            }}
+            hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+          >
+            <Feather name="edit-2" size={13} color={colors.primary} />
+          </Pressable>
+        </View>
+      )}
+
+      <Text style={[styles.servingSize, { color: colors.mutedForeground }]}>{item.servingSize}</Text>
+
+      {/* Description / quantities editor */}
+      {isEditingDesc ? (
+        <View style={[styles.editBlock, { marginTop: 4 }]}>
+          <View
+            style={[
+              styles.descInputContainer,
+              { borderColor: colors.primary, backgroundColor: colors.card },
+            ]}
+          >
+            <TextInput
+              ref={descInputRef}
+              value={descText}
+              onChangeText={setDescText}
+              style={[styles.descInput, { color: colors.foreground }]}
+              placeholderTextColor={colors.mutedForeground}
+              placeholder="Describe ingredients with quantities..."
+              multiline
+              textAlignVertical="top"
+              editable={!isReanalyzing}
+              autoCapitalize="sentences"
+            />
+            {!isReanalyzing && (
+              <Pressable
+                style={styles.descCancelBtn}
+                onPress={() => { setIsEditingDesc(false); setDescText(item.description); setError(null); }}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              >
+                <Feather name="x" size={16} color={colors.mutedForeground} />
+              </Pressable>
+            )}
+          </View>
+          <Text style={[styles.editHint, { color: colors.mutedForeground }]}>
+            Adjust quantities or swap ingredients — tap Re-analyze to recalculate all nutrition values
+          </Text>
+          {error && <Text style={[styles.editError, { color: colors.unhealthy as string }]}>{error}</Text>}
+          <ReanalyzeButton onPress={handleDescReanalyze} isReanalyzing={isReanalyzing} label="Re-analyze with updated quantities" colors={colors} />
+        </View>
+      ) : (
+        <Pressable
+          style={({ pressed }) => [
+            styles.descBlock,
+            { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.8 : 1 },
+          ]}
+          onPress={() => {
+            setDescText(item.description);
+            setIsEditingDesc(true);
+            setError(null);
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            setTimeout(() => descInputRef.current?.focus(), 50);
+          }}
+        >
+          <View style={styles.descBlockInner}>
+            <Text style={[styles.description, { color: colors.foreground, flex: 1 }]}>
+              {item.description}
+            </Text>
+            <Feather name="edit-2" size={13} color={colors.primary} style={{ marginTop: 2 }} />
+          </View>
+          <Text style={[styles.descTapHint, { color: colors.primary }]}>
+            Tap to adjust quantities &amp; recalculate
+          </Text>
+        </Pressable>
+      )}
     </View>
+  );
+}
+
+function ReanalyzeButton({
+  onPress,
+  isReanalyzing,
+  label,
+  colors,
+}: {
+  onPress: () => void;
+  isReanalyzing: boolean;
+  label: string;
+  colors: ReturnType<typeof import("@/hooks/useColors").useColors>;
+}) {
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.reanalyzeBtn,
+        {
+          backgroundColor: isReanalyzing ? colors.muted : colors.primary,
+          opacity: pressed ? 0.85 : 1,
+        },
+      ]}
+      onPress={onPress}
+      disabled={isReanalyzing}
+    >
+      {isReanalyzing ? (
+        <>
+          <ActivityIndicator size="small" color="#fff" />
+          <Text style={styles.reanalyzeBtnText}>Re-analyzing...</Text>
+        </>
+      ) : (
+        <>
+          <Feather name="refresh-cw" size={15} color="#fff" />
+          <Text style={styles.reanalyzeBtnText}>{label}</Text>
+        </>
+      )}
+    </Pressable>
   );
 }
 
@@ -329,10 +398,7 @@ export default function ResultScreen() {
     updated: Omit<AnalysisItem, "id" | "timestamp" | "imageUri">,
   ) {
     if (!item) return;
-    const newItem: AnalysisItem = {
-      ...item,
-      ...updated,
-    };
+    const newItem: AnalysisItem = { ...item, ...updated };
     setCurrentAnalysis(newItem);
     await updateInHistory(newItem);
   }
@@ -400,22 +466,12 @@ export default function ResultScreen() {
         )}
 
         <View style={styles.content}>
-          <FoodNameRow item={item} onReanalyzed={handleReanalyzed} />
-
-          <Text style={[styles.servingSize, { color: colors.mutedForeground }]}>
-            {item.servingSize}
-          </Text>
-          <Text style={[styles.description, { color: colors.mutedForeground }]}>
-            {item.description}
-          </Text>
+          <FoodHeader item={item} onReanalyzed={handleReanalyzed} />
 
           <VerdictSection item={item} />
 
           <View
-            style={[
-              styles.caloriesBox,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
+            style={[styles.caloriesBox, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <Text style={[styles.caloriesNum, { color: colors.primary }]}>{item.calories}</Text>
             <Text style={[styles.caloriesUnit, { color: colors.mutedForeground }]}>kcal</Text>
@@ -440,10 +496,7 @@ export default function ResultScreen() {
             Cholesterol Impact
           </Text>
           <View
-            style={[
-              styles.cholesterolCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
+            style={[styles.cholesterolCard, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <CholesterolBar value={item.cholesterol} limit={DAILY_CHOLESTEROL_LIMIT} />
           </View>
@@ -489,30 +542,38 @@ const styles = StyleSheet.create({
   backBtn: { padding: 8 },
   content: { paddingHorizontal: 20, paddingTop: 20 },
 
-  foodNameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginBottom: 4,
-  },
-  foodName: {
-    fontSize: 26,
-    fontFamily: "Inter_700Bold",
-    letterSpacing: -0.5,
-  },
-  editBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  foodHeader: { marginBottom: 20, gap: 6 },
+
+  foodNameRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  foodName: { fontSize: 26, fontFamily: "Inter_700Bold", letterSpacing: -0.5 },
+  editIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
+  servingSize: { fontSize: 13, fontFamily: "Inter_500Medium" },
 
-  editContainer: {
-    marginBottom: 4,
-    gap: 10,
+  descBlock: {
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
+    gap: 8,
   },
+  descBlockInner: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  description: {
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    lineHeight: 21,
+  },
+  descTapHint: {
+    fontSize: 11,
+    fontFamily: "Inter_500Medium",
+  },
+
+  editBlock: { gap: 10 },
   editInputRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -522,21 +583,38 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
-  editInput: {
+  nameInput: {
     flex: 1,
-    fontSize: 18,
+    fontSize: 20,
     fontFamily: "Inter_600SemiBold",
     padding: 0,
+  },
+  descInputContainer: {
+    borderWidth: 1.5,
+    borderRadius: 14,
+    padding: 14,
+    minHeight: 120,
+    position: "relative",
+  },
+  descInput: {
+    fontSize: 14,
+    fontFamily: "Inter_400Regular",
+    lineHeight: 21,
+    minHeight: 100,
+    padding: 0,
+    paddingRight: 24,
+  },
+  descCancelBtn: {
+    position: "absolute",
+    top: 12,
+    right: 12,
   },
   editHint: {
     fontSize: 12,
     fontFamily: "Inter_400Regular",
-    lineHeight: 16,
+    lineHeight: 17,
   },
-  editError: {
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-  },
+  editError: { fontSize: 12, fontFamily: "Inter_400Regular" },
   reanalyzeBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -545,28 +623,9 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: 14,
   },
-  reanalyzeBtnText: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-  },
+  reanalyzeBtnText: { color: "#fff", fontSize: 14, fontFamily: "Inter_600SemiBold" },
 
-  servingSize: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    marginBottom: 8,
-  },
-  description: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    lineHeight: 20,
-    marginBottom: 20,
-  },
-  verdictBox: {
-    borderRadius: 16,
-    padding: 16,
-    gap: 8,
-    marginBottom: 20,
-  },
+  verdictBox: { borderRadius: 16, padding: 16, gap: 8, marginBottom: 20 },
   verdictRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   verdictLabel: { fontSize: 16, fontFamily: "Inter_700Bold" },
   verdictReason: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 20 },
@@ -583,12 +642,7 @@ const styles = StyleSheet.create({
   caloriesLabel: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 4 },
 
   sectionTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold", marginBottom: 12 },
-  nutrientGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginBottom: 24,
-  },
+  nutrientGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 24 },
   nutrientCard: {
     flex: 1,
     minWidth: "29%",
@@ -600,12 +654,7 @@ const styles = StyleSheet.create({
   },
   nutrientValue: { fontSize: 22, fontFamily: "Inter_700Bold" },
   nutrientUnit: { fontSize: 11, fontFamily: "Inter_400Regular" },
-  nutrientLabel: {
-    fontSize: 11,
-    fontFamily: "Inter_500Medium",
-    textAlign: "center",
-    marginTop: 2,
-  },
+  nutrientLabel: { fontSize: 11, fontFamily: "Inter_500Medium", textAlign: "center", marginTop: 2 },
 
   cholesterolCard: {
     borderRadius: 16,
@@ -614,11 +663,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   cholesterolSection: { gap: 10 },
-  cholesterolHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
+  cholesterolHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   cholesterolLabel: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
   cholesterolValue: { fontSize: 15, fontFamily: "Inter_500Medium" },
   barBg: { height: 10, borderRadius: 5, overflow: "hidden" },
