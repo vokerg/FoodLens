@@ -23,6 +23,41 @@ const VERDICT_RULES = `Verdict rules:
 - "moderate": cholesterol 100-200mg OR elevated saturated fat (5-15g)
 - "unhealthy": cholesterol > 200mg OR very high saturated fat (>15g) OR excessive calories (>800kcal per serving)`;
 
+function calcVerdict(
+  cholesterol: number,
+  saturatedFat: number,
+  calories: number,
+): "healthy" | "moderate" | "unhealthy" {
+  if (cholesterol > 200 || saturatedFat > 15 || calories > 800) return "unhealthy";
+  if (cholesterol >= 100 || (saturatedFat >= 5 && saturatedFat <= 15)) return "moderate";
+  return "healthy";
+}
+
+function buildVerdictReason(
+  foodName: string,
+  verdict: "healthy" | "moderate" | "unhealthy",
+  cholesterol: number,
+  saturatedFat: number,
+  calories: number,
+): string {
+  if (verdict === "healthy") {
+    return `${foodName} has low cholesterol (${cholesterol}mg) and a balanced nutritional profile, making it a heart-friendly choice.`;
+  }
+  if (verdict === "moderate") {
+    if (cholesterol >= 100) {
+      return `${foodName} contains moderate cholesterol (${cholesterol}mg), which is ${Math.round((cholesterol / 300) * 100)}% of the 300mg daily limit.`;
+    }
+    return `${foodName} has elevated saturated fat (${saturatedFat}g), which can raise LDL cholesterol over time.`;
+  }
+  if (cholesterol > 200) {
+    return `${foodName} is high in cholesterol (${cholesterol}mg — ${Math.round((cholesterol / 300) * 100)}% of the 300mg daily limit), which may impact heart health.`;
+  }
+  if (saturatedFat > 15) {
+    return `${foodName} is very high in saturated fat (${saturatedFat}g), significantly raising cholesterol levels.`;
+  }
+  return `${foodName} is calorie-dense (${calories}kcal per serving) and should be consumed in moderation.`;
+}
+
 router.post("/food/analyze", async (req, res) => {
   try {
     const { imageBase64, mimeType = "image/jpeg" } = req.body as {
@@ -114,6 +149,115 @@ Use the user's description as the authoritative food identity. Estimate all valu
   } catch (err) {
     req.log.error({ err }, "Food re-analysis failed");
     res.status(500).json({ error: "Failed to re-analyze food" });
+  }
+});
+
+interface OffNutriments {
+  "energy-kcal_serving"?: number;
+  "energy-kcal_100g"?: number;
+  fat_serving?: number;
+  fat_100g?: number;
+  "saturated-fat_serving"?: number;
+  "saturated-fat_100g"?: number;
+  carbohydrates_serving?: number;
+  carbohydrates_100g?: number;
+  proteins_serving?: number;
+  proteins_100g?: number;
+  fiber_serving?: number;
+  fiber_100g?: number;
+  cholesterol_serving?: number;
+  cholesterol_100g?: number;
+}
+
+interface OffProduct {
+  product_name?: string;
+  product_name_en?: string;
+  brands?: string;
+  serving_size?: string;
+  serving_quantity?: number;
+  nutriments?: OffNutriments;
+  categories_tags?: string[];
+}
+
+interface OffResponse {
+  status: number;
+  product?: OffProduct;
+}
+
+router.get("/food/barcode/:barcode", async (req, res) => {
+  const { barcode } = req.params;
+
+  if (!barcode || !/^\d{6,14}$/.test(barcode.replace(/[^0-9]/g, ""))) {
+    res.status(400).json({ error: "Invalid barcode" });
+    return;
+  }
+
+  try {
+    const offUrl = `https://world.openfoodfacts.org/api/v0/product/${encodeURIComponent(barcode)}.json`;
+    const offRes = await fetch(offUrl, {
+      headers: { "User-Agent": "FoodLens/1.0 (food nutrition app)" },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!offRes.ok) {
+      req.log.warn({ barcode, status: offRes.status }, "Open Food Facts request failed");
+      res.status(503).json({ error: "Product database unavailable" });
+      return;
+    }
+
+    const offData = (await offRes.json()) as OffResponse;
+
+    if (offData.status !== 1 || !offData.product) {
+      res.status(404).json({ error: "Product not found" });
+      return;
+    }
+
+    const p = offData.product;
+    const n = p.nutriments ?? {};
+
+    const productName =
+      p.product_name_en?.trim() || p.product_name?.trim() || "Unknown Product";
+    const brand = p.brands?.split(",")[0]?.trim();
+    const foodName = brand ? `${productName} (${brand})` : productName;
+    const servingQty = p.serving_quantity ?? 100;
+    const servingSize = p.serving_size ?? `${servingQty}g`;
+    const ratio = servingQty / 100;
+
+    function val(perServing: number | undefined, per100g: number | undefined): number {
+      if (perServing != null) return Math.round(perServing * 10) / 10;
+      if (per100g != null) return Math.round(per100g * ratio * 10) / 10;
+      return 0;
+    }
+
+    const calories = Math.round(val(n["energy-kcal_serving"], n["energy-kcal_100g"]));
+    const totalFat = val(n.fat_serving, n.fat_100g);
+    const saturatedFat = val(n["saturated-fat_serving"], n["saturated-fat_100g"]);
+    const carbs = val(n.carbohydrates_serving, n.carbohydrates_100g);
+    const protein = val(n.proteins_serving, n.proteins_100g);
+    const fiber = val(n.fiber_serving, n.fiber_100g);
+    const cholesterol = val(n.cholesterol_serving, n.cholesterol_100g);
+
+    const verdict = calcVerdict(cholesterol, saturatedFat, calories);
+    const verdictReason = buildVerdictReason(foodName, verdict, cholesterol, saturatedFat, calories);
+    const description = `${foodName} — scanned from barcode. Nutritional data sourced from Open Food Facts database.`;
+
+    res.json({
+      foodName,
+      description,
+      calories,
+      totalFat,
+      saturatedFat,
+      carbs,
+      protein,
+      fiber,
+      cholesterol,
+      servingSize,
+      verdict,
+      verdictReason,
+    });
+  } catch (err) {
+    req.log.error({ err, barcode }, "Barcode lookup failed");
+    res.status(500).json({ error: "Barcode lookup failed" });
   }
 });
 

@@ -21,11 +21,7 @@ import { useColors } from "@/hooks/useColors";
 
 const BASE_URL = `https://${process.env.EXPO_PUBLIC_DOMAIN}`;
 
-function VerdictBadge({
-  verdict,
-}: {
-  verdict: AnalysisItem["verdict"];
-}) {
+function VerdictBadge({ verdict }: { verdict: AnalysisItem["verdict"] }) {
   const colors = useColors();
   const labelMap = { healthy: "Healthy", moderate: "Moderate", unhealthy: "Unhealthy" };
   const colorMap = {
@@ -41,19 +37,10 @@ function VerdictBadge({
   );
 }
 
-function HistoryRow({
-  item,
-  onPress,
-}: {
-  item: AnalysisItem;
-  onPress: () => void;
-}) {
+function HistoryRow({ item, onPress }: { item: AnalysisItem; onPress: () => void }) {
   const colors = useColors();
   const date = new Date(item.timestamp);
-  const dateStr = date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
+  const dateStr = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return (
     <Pressable
       style={({ pressed }) => [
@@ -65,8 +52,13 @@ function HistoryRow({
       {item.imageUri ? (
         <Image source={{ uri: item.imageUri }} style={styles.historyThumb} />
       ) : (
-        <View style={[styles.historyThumb, { backgroundColor: colors.muted, alignItems: "center", justifyContent: "center" }]}>
-          <Feather name="image" size={20} color={colors.mutedForeground} />
+        <View
+          style={[
+            styles.historyThumb,
+            { backgroundColor: colors.muted, alignItems: "center", justifyContent: "center" },
+          ]}
+        >
+          <Feather name="package" size={20} color={colors.mutedForeground} />
         </View>
       )}
       <View style={styles.historyInfo}>
@@ -95,16 +87,8 @@ export default function HomeScreen() {
   useEffect(() => {
     const pulse = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.07,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1200,
-          useNativeDriver: true,
-        }),
+        Animated.timing(pulseAnim, { toValue: 1.07, duration: 1200, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 1200, useNativeDriver: true }),
       ]),
     );
     pulse.start();
@@ -120,9 +104,7 @@ export default function HomeScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageBase64: base64, mimeType }),
       });
-      if (!response.ok) {
-        throw new Error("Analysis failed");
-      }
+      if (!response.ok) throw new Error("Analysis failed");
       const data = (await response.json()) as Omit<AnalysisItem, "id" | "timestamp" | "imageUri">;
       const item: AnalysisItem = {
         ...data,
@@ -154,11 +136,9 @@ export default function HomeScreen() {
       quality: 0.7,
       base64: true,
     });
-    if (!result.canceled && result.assets[0]) {
+    if (!result.canceled && result.assets[0]?.base64) {
       const asset = result.assets[0];
-      if (asset.base64) {
-        await analyzeImage(asset.uri, asset.base64, asset.mimeType ?? "image/jpeg");
-      }
+      await analyzeImage(asset.uri, asset.base64, asset.mimeType ?? "image/jpeg");
     }
   }
 
@@ -174,12 +154,15 @@ export default function HomeScreen() {
       quality: 0.7,
       base64: true,
     });
-    if (!result.canceled && result.assets[0]) {
+    if (!result.canceled && result.assets[0]?.base64) {
       const asset = result.assets[0];
-      if (asset.base64) {
-        await analyzeImage(asset.uri, asset.base64, asset.mimeType ?? "image/jpeg");
-      }
+      await analyzeImage(asset.uri, asset.base64, asset.mimeType ?? "image/jpeg");
     }
+  }
+
+  function handleBarcode() {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.push("/barcode");
   }
 
   function openHistoryItem(item: AnalysisItem) {
@@ -255,22 +238,41 @@ export default function HomeScreen() {
               </Text>
 
               {!isAnalyzing && (
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.galleryBtn,
-                    {
-                      backgroundColor: colors.secondary,
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                  ]}
-                  onPress={handleGallery}
-                >
-                  <Feather name="image" size={18} color={colors.primary} />
-                  <Text style={[styles.galleryText, { color: colors.primary }]}>
-                    Choose from library
-                  </Text>
-                </Pressable>
+                <View style={styles.actionRow}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      {
+                        backgroundColor: colors.secondary,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                    onPress={handleGallery}
+                  >
+                    <Feather name="image" size={16} color={colors.primary} />
+                    <Text style={[styles.actionBtnText, { color: colors.primary }]}>
+                      Photo Library
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      {
+                        backgroundColor: colors.secondary,
+                        borderColor: colors.border,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                    onPress={handleBarcode}
+                  >
+                    <Feather name="maximize" size={16} color={colors.primary} />
+                    <Text style={[styles.actionBtnText, { color: colors.primary }]}>
+                      Scan Barcode
+                    </Text>
+                  </Pressable>
+                </View>
               )}
 
               {error && (
@@ -323,16 +325,8 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  headerTitle: {
-    fontSize: 26,
-    fontFamily: "Inter_700Bold",
-    letterSpacing: -0.5,
-  },
-  headerSub: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    marginTop: 2,
-  },
+  headerTitle: { fontSize: 26, fontFamily: "Inter_700Bold", letterSpacing: -0.5 },
+  headerSub: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 2 },
   historyBtn: {
     width: 40,
     height: 40,
@@ -340,11 +334,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  scanSection: {
-    alignItems: "center",
-    paddingTop: 36,
-    paddingBottom: 32,
-  },
+  scanSection: { alignItems: "center", paddingTop: 36, paddingBottom: 32 },
   scanButton: {
     width: 120,
     height: 120,
@@ -357,50 +347,28 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 12,
   },
-  scanLabel: {
-    fontSize: 16,
-    fontFamily: "Inter_600SemiBold",
-    marginTop: 20,
-    marginBottom: 16,
-  },
-  galleryBtn: {
+  scanLabel: { fontSize: 16, fontFamily: "Inter_600SemiBold", marginTop: 20, marginBottom: 16 },
+  actionRow: { flexDirection: "row", gap: 10 },
+  actionBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 20,
+    gap: 7,
+    paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 24,
     borderWidth: 1,
   },
-  galleryText: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
-  errorBox: {
-    marginTop: 16,
-    padding: 12,
-    borderRadius: 10,
-    maxWidth: 300,
-  },
-  errorText: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
+  actionBtnText: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  errorBox: { marginTop: 16, padding: 12, borderRadius: 10, maxWidth: 300 },
+  errorText: { fontSize: 13, fontFamily: "Inter_400Regular", textAlign: "center" },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: 12,
   },
-  sectionTitle: {
-    fontSize: 17,
-    fontFamily: "Inter_600SemiBold",
-  },
-  seeAll: {
-    fontSize: 14,
-    fontFamily: "Inter_500Medium",
-  },
+  sectionTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
+  seeAll: { fontSize: 14, fontFamily: "Inter_500Medium" },
   historyRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -409,40 +377,12 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  historyThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: 10,
-  },
-  historyInfo: {
-    flex: 1,
-    gap: 3,
-  },
-  historyFood: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-  },
-  historyCalories: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-  },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontFamily: "Inter_600SemiBold",
-  },
-  emptyContainer: {
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 24,
-  },
-  emptyText: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
+  historyThumb: { width: 52, height: 52, borderRadius: 10 },
+  historyInfo: { flex: 1, gap: 3 },
+  historyFood: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  historyCalories: { fontSize: 13, fontFamily: "Inter_400Regular" },
+  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
+  badgeText: { fontSize: 11, fontFamily: "Inter_600SemiBold" },
+  emptyContainer: { alignItems: "center", gap: 10, paddingVertical: 24 },
+  emptyText: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
 });
