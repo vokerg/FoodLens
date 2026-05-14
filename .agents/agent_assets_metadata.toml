@@ -1,0 +1,8 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "CzqE88una44_XRsurt2fn"
+uri = "file://artifacts/food-lens/assets/images/icon.png"
+type = "image"
+title = "generated_image"
